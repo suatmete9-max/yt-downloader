@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Admin Panel</title>
+<link rel="icon" type="image/png" href="/icons/favicon.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#f1f5f9;color:#1e293b;padding:14px}
+.wrap{max-width:760px;margin:0 auto;display:grid;gap:12px}
+.card{background:#fff;border-radius:16px;padding:16px;box-shadow:0 2px 10px rgba(0,0,0,.07)}
+h1{margin:0;font-size:20px} h2{margin:0 0 10px;font-size:15px}
+textarea{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;font:12px monospace}
+label{display:block;font-size:12px;font-weight:600;color:#475569;margin:10px 0 4px}
+input[type=text],input[type=number],input[type=password],select{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;font-size:14px}
+.row{display:flex;align-items:center;gap:10px;margin:10px 0}
+.row input{width:20px;height:20px}
+.row span{font-size:14px}
+button{border:0;border-radius:10px;padding:11px 16px;font:700 14px inherit;background:#4f46e5;color:#fff;cursor:pointer}
+button.alt{background:#e2e8f0;color:#334155}
+button:disabled{opacity:.6}
+.msg{font-size:13px;margin-top:8px}
+.ok{color:#059669}.err{color:#dc2626}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.stats b{display:block;font-size:22px}.stats span{font-size:11px;color:#64748b}
+table{width:100%;font-size:12px;border-collapse:collapse;margin-top:10px}
+td,th{padding:5px;border-bottom:1px solid #e2e8f0;text-align:left}
+.kw{border:1px solid #e2e8f0;border-radius:10px;padding:9px;margin-top:8px;font-size:13px}
+.kw a{font-size:12px;margin-right:10px;color:#4338ca}
+.top{display:flex;justify-content:space-between;align-items:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="card" id="login">
+  <h1>🔐 Admin Login</h1>
+  <label for="pw">Password</label>
+  <input type="password" id="pw" autocomplete="current-password">
+  <div style="margin-top:12px"><button id="loginBtn" type="button">Login</button></div>
+  <div class="msg err" id="loginMsg"></div>
+</div>
+
+<div id="panel" hidden style="display:none;gap:12px">
+  <div class="card top"><h1>⚙ Admin Panel</h1><button class="alt" id="logout" type="button">Logout</button></div>
+
+  <div class="card">
+    <h2>📊 Downloads</h2>
+    <div class="stats">
+      <div><b id="sToday">0</b><span>Aaj</span></div>
+      <div><b id="sTotal">0</b><span>Total</span></div>
+      <div><b id="sFail">0</b><span>Failed</span></div>
+    </div>
+    <table id="sTable"></table>
+  </div>
+
+  <div class="card">
+    <h2>🎛 Settings</h2>
+    <div id="form"></div>
+    <div style="margin-top:14px"><button id="save" type="button">💾 Save</button></div>
+    <div class="msg" id="saveMsg"></div>
+  </div>
+
+  <div id="payHost" style="display:grid;gap:12px"></div>
+
+  <div class="card">
+    <h2>🌍 SEO Trends</h2>
+    <select id="country">
+      <option value="US">United States</option><option value="GB">United Kingdom</option>
+      <option value="CA">Canada</option><option value="DE">Germany</option>
+      <option value="AU">Australia</option><option value="NZ">New Zealand</option>
+      <option value="CH">Switzerland</option><option value="NL">Netherlands</option>
+      <option value="NO">Norway</option><option value="SE">Sweden</option>
+    </select>
+    <div style="margin-top:10px"><button id="trendBtn" type="button">↻ Load trends</button></div>
+    <div class="msg" id="trendMsg"></div>
+    <div id="trendList"></div>
+  </div>
+</div>
+</div>
+
+<script src="/admin-pay.js"></script>
+<script>
+const FIELDS = [
+  ['⬇ Downloads'],
+  ['downloadsEnabled', 'bool', 'Downloads ON'],
+  ['notice', 'text', 'Site notice (khali = hide)'],
+  ['💰 Ads'],
+  ['adsEnabled', 'bool', 'Har download se pehle ad dikhao (har baar, koi gap nahi)'],
+  ['adTagHtml', 'area', 'Fullscreen ad code (paste Monetag Interstitial tag). Khali = purana link-ad'],
+  ['adCloseDelaySec', 'num', 'Close (X) button kitne seconds baad aaye'],
+  ['adLink', 'text', 'Ad link (Monetag direct link)'],
+  ['showBanners', 'bool', 'Banner ads dikhao'],
+  ['✈ Telegram'],
+  ['telegramLink', 'text', 'Channel link'],
+  ['telegramPopup', 'bool', 'Telegram popup ON'],
+  ['telegramDelayMin', 'num', 'Pehla popup site khulne ke kitne minute baad (0 = band)'],
+  ['telegramRepeatMin', 'num', 'Dobara popup har kitne minute baad (0 = sirf ek baar)'],
+  ['🗑 Auto delete'],
+  ['retentionDays', 'num', 'Saved video kitne din rahe (days)']
+];
+const $ = id => document.getElementById(id);
+let token = sessionStorage.getItem('fd_admin') || '';
+const els = {};
+
+function show(loggedIn) {
+  $('login').style.display = loggedIn ? 'none' : '';
+  $('panel').style.display = loggedIn ? 'grid' : 'none';
+}
+function api(path, opts = {}) {
+  return fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token } })
+    .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || r.status), { status: r.status }); return j; });
+}
+
+function buildForm() {
+  const f = $('form'); f.replaceChildren();
+  FIELDS.forEach(([key, type, label]) => {
+    if (!type) { const h = document.createElement('h2'); h.textContent = key; h.style.marginTop = '16px'; f.appendChild(h); return; }
+    const wrap = document.createElement('div');
+    const inp = document.createElement(type === 'area' ? 'textarea' : 'input');
+    if (type === 'bool') {
+      wrap.className = 'row'; inp.type = 'checkbox';
+      const sp = document.createElement('span'); sp.textContent = label;
+      wrap.append(inp, sp);
+    } else {
+      if (type === 'area') inp.rows = 5; else inp.type = type === 'num' ? 'number' : 'text';
+      const lb = document.createElement('label'); lb.textContent = label;
+      wrap.append(lb, inp);
+    }
+    els[key] = { inp, type }; f.appendChild(wrap);
+  });
+}
+function fill(c) {
+  for (const k in els) { const { inp, type } = els[k]; if (type === 'bool') inp.checked = !!c[k]; else inp.value = c[k] ?? ''; }
+}
+function collect() {
+  const o = {};
+  for (const k in els) { const { inp, type } = els[k]; o[k] = type === 'bool' ? inp.checked : type === 'num' ? Number(inp.value) : inp.value.trim(); }
+  return o;
+}
+function renderStats(s) {
+  const today = new Date().toISOString().slice(0, 10);
+  $('sToday').textContent = (s.days[today] || { ok: 0 }).ok;
+  $('sTotal').textContent = s.total; $('sFail').textContent = s.failed;
+  const t = $('sTable'); t.replaceChildren();
+  Object.keys(s.days).sort().reverse().slice(0, 7).forEach(d => {
+    const tr = t.insertRow();
+    [d, 'OK: ' + s.days[d].ok, 'Fail: ' + s.days[d].fail].forEach(v => { tr.insertCell().textContent = v; });
+  });
+}
+async function load() {
+  try {
+    const { config, stats } = await api('/api/admin/config');
+    buildForm(); fill(config); renderStats(stats); show(true);
+    if (window.initPayAdmin) window.initPayAdmin(api, $('payHost'));
+  } catch (e) { token = ''; sessionStorage.removeItem('fd_admin'); show(false); }
+}
+
+$('loginBtn').onclick = async () => {
+  $('loginMsg').textContent = '';
+  try {
+    const j = await fetch('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('pw').value }) })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; });
+    token = j.token; sessionStorage.setItem('fd_admin', token); $('pw').value = ''; load();
+  } catch (e) { $('loginMsg').textContent = e.message; }
+};
+$('pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
+$('logout').onclick = () => { token = ''; sessionStorage.removeItem('fd_admin'); show(false); };
+
+$('save').onclick = async () => {
+  const m = $('saveMsg'); m.className = 'msg'; m.textContent = 'Saving…';
+  try {
+    const { config } = await api('/api/admin/config', { method: 'PUT', body: JSON.stringify(collect()) });
+    fill(config); m.className = 'msg ok'; m.textContent = '✅ Saved. Site par naye visitors ko turant lagega.';
+  } catch (e) { m.className = 'msg err'; m.textContent = e.message; }
+};
+
+// SEO trends: sirf button dabane par load (site ko slow nahi karta)
+$('trendBtn').onclick = async () => {
+  const c = $('country').value, m = $('trendMsg'), list = $('trendList');
+  m.className = 'msg'; m.textContent = 'Loading…'; list.replaceChildren();
+  try {
+    const r = await fetch('https://seo-backend-z1un.onrender.com/api/seo-trends?country=' + encodeURIComponent(c), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json(); const items = d.keywords || d.trends || [];
+    m.textContent = items.length ? '' : 'Koi keyword nahi mila.';
+    items.slice(0, 20).forEach(it => {
+      const term = typeof it.keyword === 'string' ? it.keyword.trim() : ''; if (!term) return;
+      const box = document.createElement('div'); box.className = 'kw';
+      const b = document.createElement('b'); b.textContent = term; box.appendChild(b);
+      const meta = [it.source, it.searchVolume && 'Vol: ' + it.searchVolume, it.cpc && 'CPC: ' + it.cpc].filter(Boolean).join(' • ');
+      if (meta) { const p = document.createElement('div'); p.textContent = meta; p.style.cssText = 'font-size:12px;color:#64748b;margin:3px 0'; box.appendChild(p); }
+      const a = document.createElement('a'); a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Google Trends ↗';
+      a.href = 'https://trends.google.com/trends/explore?geo=' + encodeURIComponent(c) + '&q=' + encodeURIComponent(term);
+      box.appendChild(a); list.appendChild(box);
+    });
+  } catch (e) { m.className = 'msg err'; m.textContent = 'SEO service connect nahi hui: ' + e.message; }
+};
+
+if (token) load(); else show(false);
+</script>
+</body>
+</html>
